@@ -8686,6 +8686,13 @@ public class WindowManagerService extends IWindowManager.Stub
         }
 
         @Override
+        public int getAppTabMirrorSource() {
+            synchronized (mGlobalLock) {
+                return mRoot.getAppTabMirrorSource();
+            }
+        }
+
+        @Override
         public void registerAppTabMirror(int displayId, int ownerPid) {
             synchronized (mGlobalLock) {
                 final DisplayContent dc = mRoot.getDisplayContentOrCreate(displayId);

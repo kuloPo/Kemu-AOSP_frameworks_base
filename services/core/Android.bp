@@ -38,6 +38,7 @@ filegroup {
         ":gsiservice_aidl",
         ":installd_aidl",
         ":mmd_aidl",
+        ":screencap_display_aidl",
         ":storaged_aidl",
         ":vold_aidl",
     ],

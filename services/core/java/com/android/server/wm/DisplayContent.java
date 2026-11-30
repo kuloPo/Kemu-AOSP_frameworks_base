@@ -6880,7 +6880,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         return mSandboxDisplayApis;
     }
 
-    private static boolean isKemuAppTab(DisplayInfo displayInfo) {
+    static boolean isKemuAppTab(DisplayInfo displayInfo) {
         return displayInfo.type == Display.TYPE_VIRTUAL
                 && displayInfo.ownerUid == android.os.Process.SYSTEM_UID
                 && (displayInfo.flags & Display.FLAG_TRUSTED) != 0
@@ -6889,16 +6889,9 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
                 && displayInfo.uniqueId.startsWith("virtual:com.android.emulator.multidisplay:kemu-tab-");
     }
 
-    private int appTabMirrorSource() {
-        final Task focused = mRootWindowContainer.getTopDisplayFocusedRootTask();
-        final DisplayContent source = focused != null ? focused.getDisplayContent() : null;
-        return source != null && isKemuAppTab(source.getDisplayInfo())
-                ? source.getDisplayId() : DEFAULT_DISPLAY;
-    }
-
     boolean routeAppTabMirrorInput(InputEvent event) {
         // Desktop coordinates need no transform, even before the mirror has an output surface.
-        if (!isCurrentlyRecording()) return appTabMirrorSource() == DEFAULT_DISPLAY;
+        if (!isCurrentlyRecording()) return mRootWindowContainer.getAppTabMirrorSource() == DEFAULT_DISPLAY;
         return mContentRecorder.routeAppTabMirrorInput(event,
                 mRootWindowContainer.getDefaultDisplay().getDisplayInfo());
     }
@@ -7007,7 +7000,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         }
 
         if (mAppTabMirrorOwnerPid != 0) {
-            mContentRecorder.followAppTab(appTabMirrorSource());
+            mContentRecorder.followAppTab(mRootWindowContainer.getAppTabMirrorSource());
         }
         mContentRecorder.updateRecording();
     }

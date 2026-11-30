@@ -1761,6 +1761,13 @@ class RootWindowContainer extends WindowContainer<DisplayContent>
         return null;
     }
 
+    int getAppTabMirrorSource() {
+        final Task focused = getTopDisplayFocusedRootTask();
+        final DisplayContent source = focused != null ? focused.getDisplayContent() : null;
+        return source != null && DisplayContent.isKemuAppTab(source.getDisplayInfo())
+                ? source.getDisplayId() : DEFAULT_DISPLAY;
+    }
+
     @Nullable
     Task getTopDisplayFocusedLeafTask() {
         final Task rootTask = getTopDisplayFocusedRootTask();

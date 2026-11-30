@@ -25,4 +25,5 @@
 namespace android::screencap {
 base::Result<gui::ScreenCaptureResults> capture(const DisplayId displayId,
                                                 const gui::CaptureArgs& captureArgs);
+base::Result<gui::ScreenCaptureResults> capture(const gui::DisplayCaptureArgs& args);
 } // namespace android::screencap

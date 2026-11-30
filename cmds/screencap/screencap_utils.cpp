@@ -20,23 +20,34 @@
 
 namespace android::screencap {
 
-base::Result<gui::ScreenCaptureResults> capture(const DisplayId displayId,
-                                                const gui::CaptureArgs& captureArgs) {
-    sp<SyncScreenCaptureListener> captureListener = new SyncScreenCaptureListener();
-    ScreenshotClient::captureDisplay(displayId, captureArgs, captureListener);
-
+static base::Result<gui::ScreenCaptureResults> finishCapture(
+        status_t status, const sp<SyncScreenCaptureListener>& captureListener,
+        std::optional<DisplayId> displayId) {
+    if (status != OK) return base::ResultError("Failed to request screenshot. ", status);
     gui::ScreenCaptureResults captureResults = captureListener->waitForResults();
     if (!captureResults.fenceResult.ok()) {
         status_t captureStatus = fenceStatus(captureResults.fenceResult);
         std::stringstream errorMsg;
-        errorMsg << "Failed to take take screenshot. ";
-        if (captureStatus == NAME_NOT_FOUND) {
-            errorMsg << "Display Id '" << displayId.value << "' is not valid.\n";
+        errorMsg << "Failed to take screenshot. ";
+        if (captureStatus == NAME_NOT_FOUND && displayId) {
+            errorMsg << "Display Id '" << displayId->value << "' is not valid.\n";
         }
         return base::ResultError(errorMsg.str(), captureStatus);
     }
 
     return captureResults;
+}
+
+base::Result<gui::ScreenCaptureResults> capture(DisplayId displayId,
+                                                const gui::CaptureArgs& captureArgs) {
+    auto listener = sp<SyncScreenCaptureListener>::make();
+    return finishCapture(ScreenshotClient::captureDisplay(displayId, captureArgs, listener),
+                         listener, displayId);
+}
+
+base::Result<gui::ScreenCaptureResults> capture(const gui::DisplayCaptureArgs& args) {
+    auto listener = sp<SyncScreenCaptureListener>::make();
+    return finishCapture(ScreenshotClient::captureDisplay(args, listener), listener, std::nullopt);
 }
 
 } // namespace android::screencap

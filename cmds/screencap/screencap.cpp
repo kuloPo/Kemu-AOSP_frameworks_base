@@ -17,12 +17,12 @@
 #include <android/bitmap.h>
 #include <android/graphics/bitmap.h>
 #include <android/gui/DisplayCaptureArgs.h>
+#include <binder/IServiceManager.h>
 #include <binder/ProcessState.h>
+#include <com/android/server/display/IScreencapDisplay.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <ftl/concat.h>
-#include <ftl/optional.h>
 #include <getopt.h>
 #include <gui/ISurfaceComposer.h>
 #include <gui/SurfaceComposerClient.h>
@@ -48,13 +48,13 @@ using namespace android;
 #define COLORSPACE_SRGB 1
 #define COLORSPACE_DISPLAY_P3 2
 
-void usage(const char* pname, ftl::Optional<DisplayId> displayIdOpt) {
+void usage(const char* pname) {
     fprintf(stderr, R"(
 usage: %s [-ahp] [-d display-id] [FILENAME]
    -h: this message
    -a: captures all the active displays. This appends an integer postfix to the FILENAME.
        e.g., FILENAME_0.png, FILENAME_1.png. If both -a and -d are given, it ignores -d.
-   -d: specify the display ID to capture%s
+   -d: specify the display ID to capture (defaults to the active app tab or desktop)
        see "dumpsys SurfaceFlinger --display-id" for valid display IDs.
    -p: outputs in png format.
    --preserve-display-colors: Set to true to preserves the native display colorspace. Useful
@@ -63,15 +63,7 @@ usage: %s [-ahp] [-d display-id] [FILENAME]
 If FILENAME ends with .png it will be saved as a png.
 If FILENAME is not given, the results will be printed to stdout.
 )",
-            pname,
-            displayIdOpt
-                    .transform([](DisplayId id) {
-                        return std::string(ftl::Concat(" (If the id is not given, it defaults to ",
-                                                       id.value, ')')
-                                                   .str());
-                    })
-                    .value_or(std::string())
-                    .c_str());
+            pname);
 }
 
 // For options that only exist in long-form. Anything in the
@@ -284,6 +276,35 @@ status_t saveImage(const char* fn, std::optional<AndroidBitmapCompressFormat> fo
     return 0;
 }
 
+static base::Result<gui::ScreenCaptureResults> captureDefaultDisplay(
+        const std::vector<PhysicalDisplayId>& physicalDisplays, const gui::CaptureArgs& args) {
+    const auto service = defaultServiceManager()->checkService(String16("display"));
+    if (service) {
+        sp<IBinder> extension;
+        status_t err = service->getExtension(&extension);
+        if (err != OK) return base::ResultError("Cannot query display service. ", err);
+        if (extension) {
+            using com::android::server::display::IScreencapDisplay;
+            const auto source = interface_cast<IScreencapDisplay>(extension);
+            gui::DisplayCaptureArgs tab;
+            const auto status = source->getAppTabDisplayToken(&tab.displayToken);
+            if (!status.isOk()) {
+                return base::Error() << "Cannot resolve app tab display: " << status.toString8().c_str() << ". ";
+            }
+            if (tab.displayToken) {
+                tab.captureArgs = args;
+                return screencap::capture(tab);
+            }
+        }
+    }
+
+    if (physicalDisplays.size() > 1) {
+        fprintf(stderr, "Multiple physical displays found; using the first. "
+                "Use -d to select a display from dumpsys SurfaceFlinger --display-id.\n");
+    }
+    return screencap::capture(physicalDisplays.front(), args);
+}
+
 int main(int argc, char** argv) {
     const std::vector<PhysicalDisplayId> physicalDisplays =
             SurfaceComposerClient::getPhysicalDisplayIds();
@@ -292,7 +313,6 @@ int main(int argc, char** argv) {
         fprintf(stderr, "Failed to get ID for any displays.\n");
         return 1;
     }
-    std::optional<DisplayId> displayIdOpt;
     std::vector<DisplayId> displaysToCapture;
     gui::CaptureArgs captureArgs;
     const char* pname = argv[0];
@@ -317,12 +337,7 @@ int main(int argc, char** argv) {
                     return 1;
                 }
 
-                displayIdOpt = DisplayId::fromValue(id);
-                if (!displayIdOpt) {
-                    fprintf(stderr, "Invalid display ID: Incorrect encoding.\n");
-                    return 1;
-                }
-                displaysToCapture.push_back(displayIdOpt.value());
+                displaysToCapture.push_back(DisplayId::fromValue(id));
                 break;
             }
             case 'a': {
@@ -331,10 +346,7 @@ int main(int argc, char** argv) {
             }
             case '?':
             case 'h':
-                if (physicalDisplays.size() >= 1) {
-                    displayIdOpt = physicalDisplays.front();
-                }
-                usage(pname, displayIdOpt);
+                usage(pname);
                 return 1;
             case LongOpts::PreservedDisplayColors:
                 captureArgs.preserveDisplayColors = true;
@@ -347,11 +359,7 @@ int main(int argc, char** argv) {
 
     // We don't expect more than 2 arguments.
     if (argc >= 2) {
-        if (physicalDisplays.size() >= 1) {
-            usage(pname, physicalDisplays.front());
-        } else {
-            usage(pname, std::nullopt);
-        }
+        usage(pname);
         return 1;
     }
 
@@ -385,18 +393,6 @@ int main(int argc, char** argv) {
         }
     }
 
-    if (displaysToCapture.empty()) {
-        displaysToCapture.push_back(physicalDisplays.front());
-        if (physicalDisplays.size() > 1) {
-            fprintf(stderr,
-                    "[Warning] Multiple displays were found, but no display id was specified! "
-                    "Defaulting to the first display found, however this default is not guaranteed "
-                    "to be consistent across captures. A display id should be specified.\n");
-            fprintf(stderr, "A display ID can be specified with the [-d display-id] option.\n");
-            fprintf(stderr, "See \"dumpsys SurfaceFlinger --display-id\" for valid display IDs.\n");
-        }
-    }
-
     if (png && jpeg) {
         fprintf(stderr, "Ambiguous file type");
         return 1;
@@ -418,10 +414,12 @@ int main(int argc, char** argv) {
     ProcessState::self()->startThreadPool();
 
     std::vector<ScreenCaptureResults> results;
-    const size_t numDisplays = displaysToCapture.size();
+    const size_t numDisplays = displaysToCapture.empty() ? 1 : displaysToCapture.size();
     for (int i = 0; i < numDisplays; i++) {
         // 1. Capture the screen
-        auto captureResult = screencap::capture(displaysToCapture[i], captureArgs);
+        auto captureResult = displaysToCapture.empty()
+                ? captureDefaultDisplay(physicalDisplays, captureArgs)
+                : screencap::capture(displaysToCapture[i], captureArgs);
         if (!captureResult.ok()) {
             fprintf(stderr, "%sCapturing failed.\n", captureResult.error().message().c_str());
             return 1;

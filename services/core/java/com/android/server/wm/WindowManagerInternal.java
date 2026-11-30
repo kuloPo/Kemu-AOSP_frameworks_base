@@ -862,6 +862,9 @@ public abstract class WindowManagerInternal {
      */
     public abstract int getTopFocusedDisplayId();
 
+    /** Returns the focused Kemu app tab, or the default display for the desktop. */
+    public abstract int getAppTabMirrorSource();
+
     /** Associates a privileged default-display mirror with its injecting process. */
     public abstract void registerAppTabMirror(int displayId, int ownerPid);
 

@@ -7,6 +7,11 @@ package {
     default_applicable_licenses: ["frameworks_base_license"],
 }
 
+filegroup {
+    name: "screencap_display_aidl",
+    srcs: ["com/android/server/display/IScreencapDisplay.aidl"],
+}
+
 cc_defaults {
     name: "screencap_defaults",
 
@@ -49,7 +54,7 @@ cc_binary {
         "screencap_defaults",
     ],
 
-    srcs: ["screencap.cpp"],
+    srcs: ["screencap.cpp", ":screencap_display_aidl"],
 
     static_libs: [
         "libscreencap",

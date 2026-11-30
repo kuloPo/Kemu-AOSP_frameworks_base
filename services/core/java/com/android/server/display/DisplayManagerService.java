@@ -4850,6 +4850,25 @@ public final class DisplayManagerService extends SystemService {
     final class BinderService extends IDisplayManager.Stub {
         BinderService() {
             super(PermissionEnforcer.fromContext(getContext()));
+            setExtension(new IScreencapDisplay.Stub() {
+                @Override
+                public IBinder getAppTabDisplayToken() {
+                    final int uid = Binder.getCallingUid();
+                    if (uid != Process.SHELL_UID && uid != ROOT_UID && uid != Process.SYSTEM_UID) {
+                        return null;
+                    }
+                    final WindowManagerInternal wm;
+                    synchronized (mSyncRoot) {
+                        wm = mWindowManagerInternal;
+                    }
+                    if (wm == null) return null;
+                    final int displayId = wm.getAppTabMirrorSource();
+                    if (displayId == Display.DEFAULT_DISPLAY) return null;
+                    final IBinder token = getDisplayToken(displayId);
+                    if (token == null) throw new IllegalStateException("App tab display was removed");
+                    return token;
+                }
+            });
         }
 
         /**
