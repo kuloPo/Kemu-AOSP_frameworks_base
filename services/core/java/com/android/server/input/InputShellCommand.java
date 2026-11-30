@@ -63,6 +63,9 @@ import android.view.ViewConfiguration;
 
 import com.android.internal.annotations.VisibleForTesting;
 
+import com.android.server.LocalServices;
+import com.android.server.wm.WindowManagerInternal;
+
 import java.io.PrintWriter;
 import java.util.HashMap;
 import java.util.Map;
@@ -142,6 +145,7 @@ public class InputShellCommand extends ShellCommand {
     }
 
     private final BiConsumer<InputEvent, Integer> mInputEventInjector;
+    private int mDefaultPointerDisplay = DEFAULT_DISPLAY;
 
     private void injectKeyEvent(KeyEvent event, boolean async) {
         int injectMode = async
@@ -231,7 +235,7 @@ public class InputShellCommand extends ShellCommand {
         }
         if (displayId == INVALID_DISPLAY
                 && (inputSource & InputDevice.SOURCE_CLASS_POINTER) != 0) {
-            displayId = DEFAULT_DISPLAY;
+            displayId = mDefaultPointerDisplay;
         }
         MotionEvent event = MotionEvent.obtain(downTime, when, action, pointerCount,
                 pointerProperties, pointerCoords, DEFAULT_META_STATE, DEFAULT_BUTTON_STATE,
@@ -280,9 +284,14 @@ public class InputShellCommand extends ShellCommand {
 
         // Get displayId (optional).
         int displayId = INVALID_DISPLAY;
+        mDefaultPointerDisplay = DEFAULT_DISPLAY;
         if ("-d".equals(arg)) {
             displayId = getDisplayId();
             arg = getNextArgRequired();
+        } else {
+            // Resolve once so DOWN, MOVE and UP stay on the same display.
+            WindowManagerInternal wm = LocalServices.getService(WindowManagerInternal.class);
+            if (wm != null) mDefaultPointerDisplay = wm.getAppTabMirrorSource();
         }
 
         try {
@@ -330,8 +339,7 @@ public class InputShellCommand extends ShellCommand {
             out.println("            MotionEvent without the AXIS_ prefix (e.g. SCROLL, X)");
             out.println("      Sample [axis_values] entry: `--axis Y,3`, `--axis SCROLL,-2`");
             out.println();
-            out.printf("-d: specify the display ID.\n      (Default: %d for key event, "
-                    + "%d for motion event if not specified.)",
+            out.printf("-d: specify the display ID.\n      (Default: %d for key events; active app tab or display %d for pointer events.)",
                     INVALID_DISPLAY, DEFAULT_DISPLAY);
             out.println();
             out.println("The commands and default sources are:");
