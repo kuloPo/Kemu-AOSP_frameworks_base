@@ -329,7 +329,10 @@
     <!-- Query advanced protection state -->
     <uses-permission android:name="android.permission.QUERY_ADVANCED_PROTECTION_MODE" />
 
+    <uses-permission android:name="com.android.launcher3.permission.OPEN_KEMU_APP_TAB" />
+
     <queries>
+        <provider android:authorities="com.android.emulator.multidisplay.tabs" />
         <intent>
             <action android:name="android.intent.action.CREATE_NOTE" />
         </intent>

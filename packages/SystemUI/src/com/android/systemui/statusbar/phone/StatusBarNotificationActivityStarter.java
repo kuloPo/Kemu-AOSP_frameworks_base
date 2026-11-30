@@ -32,16 +32,20 @@ import android.app.TaskStackBuilder;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ResolveInfo;
+import android.net.Uri;
 import android.os.AsyncTask;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.RemoteException;
+import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.service.dreams.IDreamManager;
 import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
 import android.util.EventLog;
+import android.util.Log;
+import android.view.Display;
 import android.view.View;
 
 import androidx.annotation.NonNull;
@@ -641,6 +645,24 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
                         tsb.addNextIntent(intent);
                     }
                     tsb.addNextIntent(intentInfo.getTargetIntent());
+                    UserHandle user = mUserTracker.getUserHandle();
+                    if (displayId == Display.DEFAULT_DISPLAY && UserHandle.SYSTEM.equals(user)
+                            && SystemProperties.getBoolean("vendor.qemu.kemu.app_tabs", false)) {
+                        Bundle tab = null;
+                        try {
+                            tab = mContext.getContentResolver().call(
+                                    Uri.parse("content://com.android.emulator.multidisplay.tabs"),
+                                    "openSettings", null, null);
+                        } catch (IllegalArgumentException | SecurityException e) {
+                            Log.w(TAG, "Settings tab unavailable", e);
+                        }
+                        if (tab != null && tab.containsKey("display")) {
+                            tsb.startActivities(getActivityOptions(tab.getInt("display"), null), user);
+                            mMainThreadHandler.post(() -> mShadeController.collapseShade());
+                            return;
+                        }
+                        if (tab != null && tab.getBoolean("handled")) return;
+                    }
 
                     ActivityTransitionAnimator.Controller viewController =
                             ActivityTransitionAnimator.Controller.fromView(view,
