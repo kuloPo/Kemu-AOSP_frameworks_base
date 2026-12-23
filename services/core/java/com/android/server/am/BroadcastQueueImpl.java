@@ -1106,6 +1106,15 @@ class BroadcastQueueImpl extends BroadcastQueue {
         if (app != null && app.isInFullBackup()) {
             return "isInFullBackup";
         }
+        // Keep explicit boot notifications, including those sent when an app is unstopped.
+        if (Intent.ACTION_BOOT_COMPLETED.equals(r.intent.getAction())
+                && r.intent.getPackage() == null && r.targetComp == null
+                && !queue.isProcessWarm() && receiver instanceof ResolveInfo info) {
+            final ApplicationInfo appInfo = info.activityInfo.applicationInfo;
+            if (!appInfo.isSystemApp() && !appInfo.isUpdatedSystemApp()) {
+                return "Skip third-party cold start for BOOT_COMPLETED";
+            }
+        }
         final String skipReason = mSkipPolicy.shouldSkipMessage(r, receiver);
         if (skipReason != null) {
             return skipReason;
