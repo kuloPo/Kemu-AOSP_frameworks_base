@@ -131,6 +131,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.DeadObjectException;
 import android.os.Debug;
+import android.os.FileUtils;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -161,6 +162,7 @@ import com.android.internal.content.ReferrerIntent;
 import com.android.internal.protolog.ProtoLog;
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.function.pooled.PooledLambda;
+import com.android.server.IoThread;
 import com.android.server.LocalServices;
 import com.android.server.am.ActivityManagerService;
 import com.android.server.am.HostingRecord;
@@ -171,6 +173,7 @@ import com.android.server.utils.Slogf;
 import com.android.server.wm.ActivityMetricsLogger.LaunchingState;
 
 import java.io.FileDescriptor;
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.List;
@@ -351,6 +354,35 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks {
      * resumed.
      */
     private ActivityRecord mTopResumedActivity;
+
+    // Kemu uses 4 KiB pages. Only report smaller free blocks after Home settles.
+    private static final int ACTIVE_REPORTING_ORDER = 9; // 2 MiB
+    private static final int IDLE_REPORTING_ORDER = 2; // 16 KiB
+    private static final long HOME_IDLE_DELAY_MS = 10_000;
+    private boolean mHomeOnTop;
+    private final Runnable mReportIdlePages = () -> setPageReportingOrder(IDLE_REPORTING_ORDER);
+
+    private static void setPageReportingOrder(int order) {
+        try {
+            FileUtils.stringToFile("/sys/module/page_reporting/parameters/page_reporting_order",
+                    Integer.toString(order));
+        } catch (IOException e) {
+            Slog.w(TAG, "Failed to update free page reporting order", e);
+        }
+    }
+
+    private void updatePageReporting(boolean homeOnTop) {
+        if (mHomeOnTop == homeOnTop) return;
+        mHomeOnTop = homeOnTop;
+        final Handler io = IoThread.getHandler();
+        if (homeOnTop) {
+            io.postDelayed(mReportIdlePages, HOME_IDLE_DELAY_MS);
+        } else {
+            io.removeCallbacks(mReportIdlePages);
+            io.post(() -> setPageReportingOrder(ACTIVE_REPORTING_ORDER));
+        }
+    }
+
 
     /**
      * Cached value of the topmost resumed activity that reported to the client.
@@ -2474,6 +2506,7 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks {
         // activity state change to update the records to AMS.
         if (mTopResumedActivity != null) {
             mService.setLastResumedActivityUncheckLocked(mTopResumedActivity, reason);
+            updatePageReporting(mTopResumedActivity.isActivityTypeHome());
         }
         scheduleTopResumedActivityStateIfNeeded();
         // If the device is not sleeping and there is no top resumed, do not update top app because
